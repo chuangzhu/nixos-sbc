@@ -17,7 +17,7 @@ in {
       type = types.bool;
       default = true;
       description = lib.mdDoc ''
-        If enabled, during initrd stage1, if no PCIe device is detected a PCIe
+        If enabled, during the systemd initrd (before udev coldplug), if no PCIe device is detected a PCIe
         bus rescan will be attempted to give the system an attempt to find the
         device.
 
@@ -82,17 +82,28 @@ in {
       }
     ];
 
-    boot.initrd.preDeviceCommands = lib.mkIf cfg.pcieFixup ''
-      if [ ! -d /sys/bus/pci/devices/0000:01:00.0 ]; then
-        if [ -d /sys/bus/pci/devices/0000:00:00.0 ]; then
-          # Remove PCI bridge, then rescan.  NVMe init crashes if PCI bridge not removed first
-          echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove
-          # Rescan brings PCI root back and brings the NVMe device in.
-          echo 1 > /sys/bus/pci/rescan
-        else
-          info "PCIe bridge missing"
+    boot.initrd.systemd.services.bpir3-pcie-fixup = lib.mkIf cfg.pcieFixup {
+      description = "BananaPi BPiR3 PCIe cold boot rescan";
+      wantedBy = ["sysinit.target"];
+      after = ["systemd-modules-load.service"];
+      before = ["systemd-udev-trigger.service" "sysinit.target"];
+      unitConfig.DefaultDependencies = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        if [ ! -d /sys/bus/pci/devices/0000:01:00.0 ]; then
+          if [ -d /sys/bus/pci/devices/0000:00:00.0 ]; then
+            # Remove PCI bridge, then rescan.  NVMe init crashes if PCI bridge not removed first
+            echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove
+            # Rescan brings PCI root back and brings the NVMe device in.
+            echo 1 > /sys/bus/pci/rescan
+          else
+            echo "PCIe bridge missing"
+          fi
         fi
-      fi
-    '';
+      '';
+    };
   };
 }
